@@ -1,0 +1,82 @@
+.workspace,
+.form fieldset {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.form,
+.notice {
+  padding: 1rem;
+}
+.form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.form p,
+.list p {
+  margin: 0;
+}
+.fields {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.form label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.photos,
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.photos li,
+.list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line, #dde4eb);
+  overflow-wrap: anywhere;
+}
+.list {
+  padding: 0 1rem;
+}
+.list h3 {
+  margin: 0;
+}
+.photos small {
+  display: block;
+}
+.thumb {
+  width: clamp(56px, 9vw, 100px);
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: #eef2f6;
+  border-radius: 6px;
+}
+@media (max-width: 580px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .photos li,
+  .list li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .photos li > :last-child,
+  .list li > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

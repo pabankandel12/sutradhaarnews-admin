@@ -1,6 +1,9 @@
 "use client";
 
-import { FormEvent, ReactNode } from "react";
+import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { toast } from "@/lib/toast";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faXmark } from "@fortawesome/free-solid-svg-icons";
 
 type SelectOption = { value: string; label: string };
 
@@ -36,52 +39,91 @@ export function AdminDialog({
   fields: DialogField[];
   children?: ReactNode;
   onClose: () => void;
-  onSubmit: () => void;
+  onSubmit: () => void | Promise<void>;
 }) {
+  const dialog = useRef<HTMLFormElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close.current();
+      if (event.key !== "Tab" || !dialog.current) return;
+      const focusable = dialog.current.querySelectorAll<HTMLElement>(
+        "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [href]",
+      );
+      if (!focusable.length) return;
+      const first = focusable[0],
+        last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      }
+      if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
+    };
+  }, [open]);
   if (!open) return null;
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    onSubmit();
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmit();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "अनुरोध पूरा भएन");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(15, 23, 42, 0.52)",
-        display: "grid",
-        placeItems: "center",
-        zIndex: 50,
-        padding: 20,
-      }}
-      onClick={onClose}
-    >
+    <div className="dialog-backdrop" onMouseDown={onClose}>
       <form
-        onClick={(event) => event.stopPropagation()}
+        ref={dialog}
+        className="admin-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-dialog-title"
+        onMouseDown={(event) => event.stopPropagation()}
         onSubmit={handleSubmit}
-        style={{
-          width: "min(560px, 100%)",
-          background: "#111827",
-          color: "#e5e7eb",
-          borderRadius: 16,
-          padding: 20,
-          boxShadow: "0 20px 45px rgba(15, 23, 42, 0.32)",
-        }}
       >
-        <h3 style={{ margin: "0 0 16px", fontSize: 24 }}>{title}</h3>
-
-        <div style={{ display: "grid", gap: 14 }}>
+        <div className="dialog-heading">
+          <h3 id="admin-dialog-title">{title}</h3>
+          <button
+            ref={closeButton}
+            className="dialog-close"
+            type="button"
+            onClick={onClose}
+            aria-label="बन्द गर्नुहोस्"
+          >
+            <FontAwesomeIcon icon={faXmark} />
+          </button>
+        </div>
+        <div className="dialog-fields">
           {fields.map((field) => {
             if (field.type === "select") {
               return (
-                <label key={field.label} style={{ display: "grid", gap: 6 }}>
+                <label key={field.label}>
                   <span>{field.label}</span>
                   <select
                     value={field.value}
                     onChange={(event) => field.onChange(event.target.value)}
-                    style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #374151", background: "#0f172a", color: "#fff" }}
                   >
                     {field.options.map((option) => (
                       <option key={option.value} value={option.value}>
@@ -94,7 +136,7 @@ export function AdminDialog({
             }
 
             return (
-              <label key={field.label} style={{ display: "grid", gap: 6 }}>
+              <label key={field.label}>
                 <span>{field.label}</span>
                 {field.type === "textarea" ? (
                   <textarea
@@ -102,7 +144,6 @@ export function AdminDialog({
                     onChange={(event) => field.onChange(event.target.value)}
                     placeholder={field.placeholder}
                     rows={4}
-                    style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #374151", background: "#0f172a", color: "#fff", resize: "vertical" }}
                     required={field.required}
                   />
                 ) : (
@@ -112,7 +153,6 @@ export function AdminDialog({
                     onChange={(event) => field.onChange(event.target.value)}
                     placeholder={field.placeholder}
                     required={field.required}
-                    style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid #374151", background: "#0f172a", color: "#fff" }}
                   />
                 )}
               </label>
@@ -122,12 +162,17 @@ export function AdminDialog({
 
         {children}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
-          <button type="button" onClick={onClose} style={{ background: "#374151", color: "#fff", border: 0, borderRadius: 999, padding: "10px 18px", cursor: "pointer" }}>
-            Cancel
+        <div className="dialog-actions">
+          <button
+            className="secondary-btn"
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+          >
+            रद्द गर्नुहोस्
           </button>
-          <button type="submit" style={{ background: "#60a5fa", color: "#0f172a", border: 0, borderRadius: 999, padding: "10px 18px", cursor: "pointer", fontWeight: 700 }}>
-            {submitLabel}
+          <button className="primary-btn" disabled={submitting} type="submit">
+            {submitting ? "सुरक्षित हुँदैछ…" : submitLabel}
           </button>
         </div>
       </form>

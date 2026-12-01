@@ -1,132 +1,397 @@
 "use client";
+import { toast } from "@/lib/toast";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faArrowLeft,
+  faCheck,
+  faEye,
+  faPenToSquare,
+  faPaperPlane,
+} from "@fortawesome/free-solid-svg-icons";
+import { AdminDialog } from "@/components/admin-dialog";
 import { Shell } from "@/components/shell";
 import { Status } from "@/components/status";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { isSafeUrl, safeRichHtml } from "@/lib/rich-html";
 import "../review-fixes.css";
 
 type Article = {
   id: string;
   title: string;
   status: string;
-  author: { name: string };
-  category: { name: string };
+  excerpt?: string | null;
   updatedAt: string;
+  author: { name: string; avatarUrl?: string | null };
+  category: { name: string };
+  featuredImage?: { url?: string; deliveryUrl?: string } | null;
+  content?: { text?: string; html?: string } | null;
+  tags?: { id: string; name: string }[];
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  allowComments?: boolean;
+  videoUrl?: string | null;
 };
+type Decision = {
+  article: Article;
+  status: "APPROVED" | "CHANGES_REQUESTED" | "PUBLISHED";
+};
+const nepaliDate = (value: string) =>
+  new Intl.DateTimeFormat("ne-NP", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
 
 export default function Review() {
   const [items, setItems] = useState<Article[]>([]);
   const [selected, setSelected] = useState<Article | null>(null);
-  const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState("");
-
-  const load = () => api<Article[]>("/articles?status=IN_REVIEW").then(setItems);
-
+  const [decision, setDecision] = useState<Decision | null>(null);
+  const [decisionNote, setDecisionNote] = useState("");
+  const [queueState, setQueueState] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
+  const [previewState, setPreviewState] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
+  const request = useRef<AbortController | null>(null);
+  const preview = useRef<HTMLElement>(null);
+  const load = async () => {
+    setQueueState("loading");
+    try {
+      setItems(await api<Article[]>("/articles?status=IN_REVIEW"));
+      setQueueState("ready");
+    } catch {
+      setQueueState("error");
+    }
+  };
   useEffect(() => {
-    load().catch((error) => setMessage(error instanceof Error ? error.message : "समाचार लोड भएन"));
+    void load();
+    return () => request.current?.abort();
   }, []);
 
-  const [decisionNote, setDecisionNote] = useState("");
-  const [decisionOpen, setDecisionOpen] = useState(false);
-  const [pendingDecision, setPendingDecision] = useState<{ article: Article; status: "APPROVED" | "CHANGES_REQUESTED" } | null>(null);
-
-  const openDecision = (article: Article, status: "APPROVED" | "CHANGES_REQUESTED") => {
-    setPendingDecision({ article, status });
-    setDecisionNote("");
-    setDecisionOpen(true);
-  };
-
-  const confirmDecision = async () => {
-    if (!pendingDecision) return;
-    const { article, status } = pendingDecision;
-    const note = status === "CHANGES_REQUESTED" ? decisionNote.trim() : undefined;
-    if (status === "CHANGES_REQUESTED" && !note) return;
-    setBusyId(article.id);
+  const choose = async (article: Article) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setSelected(article);
+    setPreviewState("loading");
+    if (window.matchMedia("(max-width: 1050px)").matches)
+      preview.current?.scrollIntoView({ block: "start" });
     try {
-      await api(`/articles/${article.id}/transition`, {
-        method: "POST",
-        body: JSON.stringify({ status, note }),
+      const detail = await api<Article>(`/articles/${article.id}`, {
+        signal: controller.signal,
       });
-      setMessage(status === "APPROVED" ? "समाचार स्वीकृत भयो।" : "समाचार सुधारका लागि फिर्ता पठाइयो।");
-      setSelected(null);
-      setDecisionOpen(false);
-      setPendingDecision(null);
-      setDecisionNote("");
-      await load();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "स्थिति परिवर्तन भएन");
-    } finally {
-      setBusyId("");
+      if (!controller.signal.aborted) {
+        setSelected(detail);
+        setPreviewState("ready");
+      }
+    } catch {
+      if (!controller.signal.aborted) setPreviewState("error");
     }
   };
-
-  const changeStatus = async (article: Article, status: "APPROVED" | "CHANGES_REQUESTED") => {
-    openDecision(article, status);
-  };
-
-  const approveAndPublish = async (article: Article) => {
-    setBusyId(article.id);
+  const submitDecision = async () => {
+    if (
+      !decision ||
+      busyId ||
+      previewState !== "ready" ||
+      (decision.status === "CHANGES_REQUESTED" && !decisionNote.trim())
+    )
+      return;
+    setBusyId(decision.article.id);
     try {
-      await api(`/articles/${article.id}/transition`, { method: "POST", body: JSON.stringify({ status: "APPROVED" }) });
-      await api(`/articles/${article.id}/transition`, { method: "POST", body: JSON.stringify({ status: "PUBLISHED" }) });
-      setMessage("समाचार स्वीकृत र प्रकाशित भयो। वेबसाइटमा केही सेकेन्डमा देखिनेछ।");
+      await api(
+        `/articles/${decision.article.id}/${decision.status === "PUBLISHED" ? "publish" : "transition"}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            status:
+              decision.status === "PUBLISHED" ? undefined : decision.status,
+            expectedUpdatedAt: decision.article.updatedAt,
+            note: decisionNote.trim() || undefined,
+          }),
+        },
+      );
+      toast.success(
+        decision.status === "PUBLISHED"
+          ? "समाचार स्वीकृत र प्रकाशित भयो।"
+          : decision.status === "APPROVED"
+            ? "समाचार स्वीकृत भयो। अब प्रकाशित वा समय तालिका बनाउन सकिन्छ।"
+            : "सुधारका लागि प्रतिक्रिया सहित फिर्ता पठाइयो।",
+      );
+      setDecision(null);
+      setDecisionNote("");
       setSelected(null);
       await load();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "समाचार प्रकाशित भएन");
+      if (error instanceof ApiError && error.status === 409) {
+        setDecision(null);
+        setPreviewState("error");
+        void load();
+      }
     } finally {
       setBusyId("");
     }
   };
+  const image =
+    selected?.featuredImage?.deliveryUrl || selected?.featuredImage?.url;
+  const richCopy =
+    previewState === "ready" && selected?.content?.html
+      ? safeRichHtml(selected.content.html)
+      : "";
+  const canDecide =
+    previewState === "ready" && selected?.status === "IN_REVIEW" && !busyId;
 
-  return <>
-    <Shell title="सम्पादकीय समीक्षा">
-      <div className="review-grid">
-        <section className="panel review-list">
-          <div className="panel-head"><div><h2>समीक्षाको पर्खाइमा</h2><p>{items.length} समाचार</p></div></div>
-          {message && <div className="save-message">{message}</div>}
-          {items.map((article) => <article key={article.id} onClick={() => setSelected(article)}>
-            <Status value={article.status} />
-            <h3>{article.title}</h3>
-            <p>{article.author.name} · {article.category.name} · {new Date(article.updatedAt).toLocaleDateString("ne-NP")}</p>
-            <div className="review-inline-actions">
-              <button disabled={busyId === article.id} onClick={(event) => { event.stopPropagation(); changeStatus(article, "CHANGES_REQUESTED"); }}>अस्वीकृत / सुधार</button>
-              <button className="approve" disabled={busyId === article.id} onClick={(event) => { event.stopPropagation(); changeStatus(article, "APPROVED"); }}>स्वीकृत</button>
-              <button className="publish" disabled={busyId === article.id} onClick={(event) => { event.stopPropagation(); approveAndPublish(article); }}>स्वीकृत र प्रकाशित</button>
+  return (
+    <>
+      <Shell title="सम्पादकीय समीक्षा">
+        <div className="review-workspace">
+          <section
+            className="panel review-queue"
+            aria-label="समीक्षाको पर्खाइमा रहेका समाचार"
+          >
+            <div className="panel-head">
+              <div>
+                <h2>समीक्षा डेस्क</h2>
+                <p>{items.length} समाचार निर्णयको पर्खाइमा</p>
+              </div>
+              <span className="queue-count">{items.length}</span>
             </div>
-          </article>)}
-          {!items.length && <div className="media-empty">समीक्षाको पर्खाइमा कुनै समाचार छैन।</div>}
-        </section>
-        <section className="panel empty-review">
-          {selected ? <><h2>{selected.title}</h2><p>{selected.author.name} · {selected.category.name}</p><Status value={selected.status} /></> : <><div>✓</div><h2>समाचार छान्नुहोस्</h2><p>स्वीकृत र अस्वीकृत विकल्प प्रत्येक समाचारमै उपलब्ध छन्।</p></>}
-        </section>
-      </div>
-    </Shell>
-
-    {decisionOpen && pendingDecision && (
-      <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.52)", display: "grid", placeItems: "center", zIndex: 50, padding: 20 }} onClick={() => setDecisionOpen(false)}>
-        <div style={{ width: "min(500px, 100%)", background: "#111827", borderRadius: 16, padding: 20, color: "#e5e7eb" }} onClick={(event) => event.stopPropagation()}>
-          <h3 style={{ marginTop: 0 }}>{pendingDecision.status === "APPROVED" ? "समाचार स्वीकृत गर्नुहोस्" : "कारण लेख्नुहोस्"}</h3>
-          {pendingDecision.status === "CHANGES_REQUESTED" ? (
-            <textarea
-              value={decisionNote}
-              onChange={(event) => setDecisionNote(event.target.value)}
-              rows={4}
-              placeholder="समाचारमा सुधार गर्नुपर्ने कारण..."
-              style={{ width: "100%", padding: 12, borderRadius: 10, border: "1px solid #374151", background: "#0f172a", color: "#fff", resize: "vertical" }}
-            />
-          ) : (
-            <p>यो समाचारलाई स्वीकृत गर्न तपाईं सहमत हुनुहुन्छ?</p>
-          )}
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
-            <button type="button" onClick={() => setDecisionOpen(false)} style={{ background: "#374151", color: "#fff", border: 0, borderRadius: 999, padding: "10px 18px", cursor: "pointer" }}>Cancel</button>
-            <button type="button" onClick={() => { void confirmDecision(); }} style={{ background: "#60a5fa", color: "#0f172a", border: 0, borderRadius: 999, padding: "10px 18px", cursor: "pointer", fontWeight: 700 }}>
-              {pendingDecision.status === "APPROVED" ? "स्वीकृत" : "पठाउनुहोस्"}
-            </button>
-          </div>
+            <div className="review-queue-items">
+              {items.map((article) => (
+                <button
+                  className={`review-queue-item ${selected?.id === article.id ? "selected" : ""}`}
+                  key={article.id}
+                  disabled={Boolean(busyId)}
+                  aria-pressed={selected?.id === article.id}
+                  onClick={() => void choose(article)}
+                >
+                  <Status value={article.status} />
+                  <h3>{article.title}</h3>
+                  <p>
+                    {article.category.name} · {article.author.name}
+                  </p>
+                  <time>{nepaliDate(article.updatedAt)}</time>
+                </button>
+              ))}
+              {queueState === "loading" && (
+                <p className="review-empty" role="status">
+                  समीक्षा सूची लोड हुँदैछ…
+                </p>
+              )}
+              {queueState === "error" && (
+                <div className="review-empty">
+                  <p role="alert">समीक्षा सूची लोड भएन।</p>
+                  <button
+                    className="secondary-btn"
+                    type="button"
+                    onClick={() => void load()}
+                  >
+                    पुनः प्रयास गर्नुहोस्
+                  </button>
+                </div>
+              )}
+              {queueState === "ready" && !items.length && (
+                <div className="review-empty">
+                  <FontAwesomeIcon icon={faCheck} />
+                  <b>समीक्षा सूची खाली छ</b>
+                  <span>नयाँ समाचार आएपछि यहाँ देखिनेछ।</span>
+                </div>
+              )}
+            </div>
+          </section>
+          <section
+            className="panel review-preview"
+            ref={preview}
+            aria-busy={Boolean(selected && previewState === "loading")}
+          >
+            {!selected ? (
+              <div className="review-placeholder">
+                <FontAwesomeIcon icon={faEye} />
+                <h2>समीक्षाका लागि समाचार छान्नुहोस्</h2>
+                <p>
+                  यहाँ सामग्री, तस्बिर, SEO विवरण र सम्पादकीय निर्णय एकै ठाउँमा हेर्न
+                  सकिन्छ।
+                </p>
+              </div>
+            ) : (
+              <>
+                <header className="review-preview-head">
+                  <div>
+                    <Status value={selected.status} />
+                    <p>
+                      {selected.category.name} ·{" "}
+                      {nepaliDate(selected.updatedAt)}
+                    </p>
+                  </div>
+                  <Link
+                    href={`/articles/${selected.id}`}
+                    className="secondary-btn"
+                  >
+                    <FontAwesomeIcon icon={faPenToSquare} /> सम्पादन
+                  </Link>
+                </header>
+                <div className="review-preview-body">
+                  <h2>{selected.title}</h2>
+                  {selected.excerpt && (
+                    <p className="review-excerpt">{selected.excerpt}</p>
+                  )}
+                  <div className="review-author">
+                    <span>{selected.author.name.slice(0, 1)}</span>
+                    <div>
+                      <b>{selected.author.name}</b>
+                      <small>लेखक · {nepaliDate(selected.updatedAt)}</small>
+                    </div>
+                  </div>
+                  {image && <img className="review-cover" src={image} alt="" />}
+                  {previewState === "ready" &&
+                    selected.videoUrl &&
+                    isSafeUrl(selected.videoUrl) && (
+                      <p>
+                        <a
+                          className="secondary-btn"
+                          href={selected.videoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          भिडियो खोल्नुहोस्
+                        </a>
+                      </p>
+                    )}
+                  {previewState === "loading" ? (
+                    <p role="status">समाचारको विवरण लोड हुँदैछ…</p>
+                  ) : previewState === "error" ? (
+                    <div role="alert">
+                      <p>पूर्वावलोकन अद्यावधिक छैन। निर्णय गर्नुअघि पुनः लोड गर्नुहोस्।</p>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => void choose(selected)}
+                      >
+                        पूर्वावलोकन पुनः लोड गर्नुहोस्
+                      </button>
+                    </div>
+                  ) : richCopy ? (
+                    <div
+                      className="review-copy review-rich-copy"
+                      dangerouslySetInnerHTML={{ __html: richCopy }}
+                    />
+                  ) : (
+                    <div className="review-copy">
+                      {selected.content?.text || "समाचार सामग्री उपलब्ध छैन।"}
+                    </div>
+                  )}
+                  <div className="review-meta-grid">
+                    <div>
+                      <small>SEO शीर्षक</small>
+                      <b>{selected.seoTitle || "थपिएको छैन"}</b>
+                    </div>
+                    <div>
+                      <small>SEO विवरण</small>
+                      <b>{selected.seoDescription || "थपिएको छैन"}</b>
+                    </div>
+                    <div>
+                      <small>ट्याग</small>
+                      <b>
+                        {selected.tags?.map((tag) => tag.name).join(", ") ||
+                          "ट्याग छैन"}
+                      </b>
+                    </div>
+                    <div>
+                      <small>टिप्पणी</small>
+                      <b>{selected.allowComments ? "खुला" : "बन्द"}</b>
+                    </div>
+                  </div>
+                </div>
+                <footer className="review-decision-bar">
+                  <button
+                    className="secondary-btn"
+                    disabled={!canDecide}
+                    onClick={() => {
+                      setDecision({
+                        article: selected,
+                        status: "CHANGES_REQUESTED",
+                      });
+                      setDecisionNote("");
+                    }}
+                  >
+                    <FontAwesomeIcon icon={faArrowLeft} /> सुधारका लागि फिर्ता
+                  </button>
+                  <div>
+                    <button
+                      className="secondary-btn"
+                      disabled={!canDecide}
+                      onClick={() => {
+                        setDecision({ article: selected, status: "APPROVED" });
+                        setDecisionNote("");
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faCheck} /> स्वीकृत
+                    </button>
+                    <button
+                      className="primary-btn"
+                      disabled={!canDecide}
+                      onClick={() => {
+                        setDecisionNote("");
+                        setDecision({ article: selected, status: "PUBLISHED" });
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faPaperPlane} /> स्वीकृत र प्रकाशित
+                    </button>
+                  </div>
+                </footer>
+              </>
+            )}
+          </section>
         </div>
-      </div>
-    )}
-  </>;
+      </Shell>
+      <AdminDialog
+        open={Boolean(decision)}
+        title={
+          decision?.status === "PUBLISHED"
+            ? "समाचार प्रकाशित गर्ने?"
+            : decision?.status === "CHANGES_REQUESTED"
+              ? "सुधारका लागि फिर्ता पठाउनुहोस्"
+              : "समाचार स्वीकृत गर्नुहोस्"
+        }
+        submitLabel={
+          decision?.status === "PUBLISHED"
+            ? "प्रकाशित गर्नुहोस्"
+            : decision?.status === "CHANGES_REQUESTED"
+              ? "प्रतिक्रिया पठाउनुहोस्"
+              : "स्वीकृत गर्नुहोस्"
+        }
+        onClose={() => setDecision(null)}
+        onSubmit={submitDecision}
+        fields={
+          decision?.status === "CHANGES_REQUESTED"
+            ? [
+                {
+                  type: "textarea",
+                  label: "सुधारको कारण",
+                  value: decisionNote,
+                  onChange: setDecisionNote,
+                  placeholder: "लेखकले सुधार गर्नुपर्ने विषय स्पष्ट लेख्नुहोस्…",
+                  required: true,
+                },
+              ]
+            : []
+        }
+      >
+        {decision?.status === "PUBLISHED" && (
+          <p className="dialog-copy">
+            “{decision.article.title}” सार्वजनिक वेबसाइटमा प्रकाशित हुनेछ।
+          </p>
+        )}
+        {decision?.status === "APPROVED" && (
+          <p className="dialog-copy">
+            यो समाचार सम्पादकीय रूपमा स्वीकृत हुनेछ। प्रकाशन समय चाहिएको भए स्वीकृत भएपछि
+            समाचार सम्पादनबाट तालिका बनाउन सकिन्छ।
+          </p>
+        )}
+      </AdminDialog>
+    </>
+  );
 }

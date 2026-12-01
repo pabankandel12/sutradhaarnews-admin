@@ -1,10 +1,18 @@
 "use client";
+import { toast } from "@/lib/toast";
+import { Pagination, usePagination } from "@/components/pagination";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { AdminDialog } from "@/components/admin-dialog";
 import { api } from "@/lib/api";
 
-type User = { id: string; name: string; email: string; role: string; status: string };
+type User = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  status: string;
+};
 
 export default function Page() {
   const [items, setItems] = useState<User[]>([]);
@@ -26,11 +34,17 @@ export default function Page() {
 
   const saveRole = async () => {
     if (!selectedUser) return;
-    await api(`/users/${selectedUser.id}`, { method: "PATCH", body: JSON.stringify({ role }) });
+    await api(`/users/${selectedUser.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    });
+    toast.success("परिवर्तन सुरक्षित भयो।");
     setDialogOpen(false);
     setSelectedUser(null);
     await load();
   };
+
+  const pagination = usePagination(items, "");
 
   return (
     <>
@@ -43,7 +57,7 @@ export default function Page() {
             </div>
           </div>
           <div className="resource-list">
-            {items.map((x) => (
+            {pagination.items.map((x) => (
               <article key={x.id}>
                 <div className="resource-icon">{x.name.slice(0, 1)}</div>
                 <div>
@@ -56,6 +70,7 @@ export default function Page() {
             ))}
           </div>
         </section>
+        <Pagination {...pagination} />
       </Shell>
 
       <AdminDialog
@@ -66,18 +81,23 @@ export default function Page() {
           setDialogOpen(false);
           setSelectedUser(null);
         }}
-        onSubmit={() => { void saveRole(); }}
+        onSubmit={saveRole}
         fields={[
-          { type: "select", label: "भूमिका", value: role, onChange: setRole, options: [
-            { value: "READER", label: "READER" },
-            { value: "REPORTER", label: "REPORTER" },
-            { value: "EDITOR", label: "EDITOR" },
-            { value: "ADMIN", label: "ADMIN" },
-            { value: "AD_MANAGER", label: "AD_MANAGER" },
-          ] },
+          {
+            type: "select",
+            label: "भूमिका",
+            value: role,
+            onChange: setRole,
+            options: [
+              { value: "READER", label: "READER" },
+              { value: "REPORTER", label: "REPORTER" },
+              { value: "EDITOR", label: "EDITOR" },
+              { value: "ADMIN", label: "ADMIN" },
+              { value: "AD_MANAGER", label: "AD_MANAGER" },
+            ],
+          },
         ]}
       />
     </>
   );
 }
-

@@ -1,0 +1,126 @@
+.panel {
+  min-width: 0;
+}
+.heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+.heading h3 {
+  margin: 0 0 8px;
+}
+.heading p,
+.empty {
+  font-size: 0.875rem;
+  line-height: 1.8;
+  color: var(--muted);
+  margin: 0;
+}
+.heading > span {
+  white-space: nowrap;
+  font-size: 0.875rem;
+  color: var(--red);
+}
+.sources {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 16px 0;
+}
+.sources :global(.full) {
+  margin-top: 0;
+}
+.sources :global(.media-upload.compact) {
+  margin-top: 0;
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 18px;
+  display: grid;
+  gap: 16px;
+}
+.list li {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 18px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+.list img {
+  width: 100%;
+  aspect-ratio: 4/3;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.fields {
+  display: grid;
+  gap: 12px;
+}
+.fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 0.875rem;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.actions button {
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 5px;
+  font-size: 0.8125rem;
+  color: var(--navy);
+  cursor: pointer;
+}
+.actions button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.actions .remove {
+  color: var(--red);
+  margin-left: auto;
+}
+.panel > small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.8;
+}
+.empty {
+  padding-bottom: 16px;
+}
+@media (max-width: 620px) {
+  .sources {
+    grid-template-columns: 1fr;
+  }
+  .list li {
+    grid-template-columns: 1fr;
+  }
+  .list img {
+    max-height: 180px;
+  }
+  .heading {
+    gap: 10px;
+  }
+  .actions .remove {
+    margin-left: 0;
+  }
+}

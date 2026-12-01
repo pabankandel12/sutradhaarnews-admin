@@ -1,29 +1,70 @@
 "use client";
+import { Pagination, usePagination } from "@/components/pagination";
+import { toast } from "@/lib/toast";
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faImage, faPlay, faTrash } from "@fortawesome/free-solid-svg-icons";
+import {
+  faImage,
+  faMagnifyingGlass,
+  faPlay,
+  faTrash,
+} from "@fortawesome/free-solid-svg-icons";
 import { Shell } from "@/components/shell";
+import { AdminDialog } from "@/components/admin-dialog";
 import { MediaUpload } from "@/components/media-upload";
 import { api } from "@/lib/api";
 
-type Media = { id: string; type: "IMAGE" | "VIDEO"; title?: string; key: string; mimeType: string; size: number; deliveryUrl: string; createdAt: string };
+type Media = {
+  id: string;
+  type: "IMAGE" | "VIDEO";
+  title?: string;
+  key: string;
+  mimeType: string;
+  size: number;
+  deliveryUrl: string;
+  createdAt: string;
+};
 
 export default function MediaPage() {
   const [items, setItems] = useState<Media[]>([]);
   const [loading, setLoading] = useState(true);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Media | null>(null);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState<"" | "IMAGE" | "VIDEO">("");
 
-  const load = () => api<Media[]>("/media").then(setItems).finally(() => setLoading(false));
+  const load = () =>
+    api<Media[]>("/media")
+      .then(setItems)
+      .finally(() => setLoading(false));
 
   useEffect(() => {
     void load().catch(() => setLoading(false));
   }, []);
 
-  const remove = async (id: string) => {
-    await api(`/media/${id}`, { method: "DELETE" });
-    setPendingDeleteId(null);
-    setItems((current) => current.filter((item) => item.id !== id));
+  const remove = async () => {
+    if (!pendingDelete) return;
+    try {
+      await api(`/media/${pendingDelete.id}`, { method: "DELETE" });
+      toast.success("मिडिया हटाइयो।");
+      setItems((current) =>
+        current.filter((item) => item.id !== pendingDelete.id),
+      );
+      setPendingDelete(null);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "मिडिया हटाउन सकिएन",
+      );
+    }
   };
+  const visible = items.filter(
+    (item) =>
+      (!type || item.type === type) &&
+      `${item.title || ""} ${item.key}`
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+
+  const pagination = usePagination(visible, query + type);
 
   return (
     <>
@@ -36,24 +77,52 @@ export default function MediaPage() {
                 <p>तस्बिर अधिकतम १५ MB · भिडियो अधिकतम १०० MB</p>
               </div>
             </div>
-            <MediaUpload onUploaded={() => void load()} />
+            <MediaUpload
+              onUploaded={() => {
+                toast.success("मिडिया अपलोड भयो।");
+                void load();
+              }}
+            />
           </section>
 
           <section className="panel">
             <div className="panel-head">
               <div>
                 <h2>अपलोड गरिएका फाइल</h2>
-                <p>{items.length} मिडिया</p>
+                <p>{visible.length} मिडिया</p>
               </div>
+            </div>
+
+            <div className="media-tools">
+              <div className="filter-search">
+                <FontAwesomeIcon icon={faMagnifyingGlass} />
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="फाइल खोज्नुहोस्"
+                />
+              </div>
+              <select
+                value={type}
+                onChange={(event) =>
+                  setType(event.target.value as "" | "IMAGE" | "VIDEO")
+                }
+              >
+                <option value="">सबै फाइल</option>
+                <option value="IMAGE">तस्बिर</option>
+                <option value="VIDEO">भिडियो</option>
+              </select>
             </div>
 
             {loading ? (
               <div className="media-empty">लोड हुँदैछ...</div>
-            ) : items.length === 0 ? (
-              <div className="media-empty">अहिलेसम्म कुनै मिडिया अपलोड भएको छैन।</div>
+            ) : visible.length === 0 ? (
+              <div className="media-empty">
+                अहिलेसम्म कुनै मिडिया अपलोड भएको छैन।
+              </div>
             ) : (
               <div className="media-grid">
-                {items.map((item) => (
+                {pagination.items.map((item) => (
                   <article key={item.id}>
                     <div className="media-thumb">
                       {item.type === "IMAGE" ? (
@@ -61,18 +130,27 @@ export default function MediaPage() {
                       ) : (
                         <>
                           <video src={item.deliveryUrl} />
-                          <FontAwesomeIcon className="video-play" icon={faPlay} />
+                          <FontAwesomeIcon
+                            className="video-play"
+                            icon={faPlay}
+                          />
                         </>
                       )}
                     </div>
                     <div>
                       <span>
-                        <FontAwesomeIcon icon={item.type === "IMAGE" ? faImage : faPlay} /> {item.type === "IMAGE" ? "तस्बिर" : "भिडियो"}
+                        <FontAwesomeIcon
+                          icon={item.type === "IMAGE" ? faImage : faPlay}
+                        />{" "}
+                        {item.type === "IMAGE" ? "तस्बिर" : "भिडियो"}
                       </span>
                       <h3>{item.title || item.key.split("/").pop()}</h3>
                       <p>{(item.size / 1024 / 1024).toFixed(1)} MB</p>
                     </div>
-                    <button onClick={() => setPendingDeleteId(item.id)} aria-label="हटाउनुहोस्">
+                    <button
+                      onClick={() => setPendingDelete(item)}
+                      aria-label="हटाउनुहोस्"
+                    >
                       <FontAwesomeIcon icon={faTrash} />
                     </button>
                   </article>
@@ -81,21 +159,23 @@ export default function MediaPage() {
             )}
           </section>
         </div>
+        <Pagination {...pagination} />
       </Shell>
 
-      {pendingDeleteId && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(15, 23, 42, 0.52)", display: "grid", placeItems: "center", zIndex: 50, padding: 20 }} onClick={() => setPendingDeleteId(null)}>
-          <div style={{ width: "min(400px, 100%)", background: "#111827", color: "#e5e7eb", borderRadius: 16, padding: 20 }} onClick={(event) => event.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>मिडिया हटाउने?</h3>
-            <p>यो फाइल स्थायी रूपमा हटाइनेछ।</p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
-              <button type="button" onClick={() => setPendingDeleteId(null)} style={{ background: "#374151", color: "#fff", border: 0, borderRadius: 999, padding: "10px 18px", cursor: "pointer" }}>Cancel</button>
-              <button type="button" onClick={() => { void remove(pendingDeleteId); }} style={{ background: "#f87171", color: "#fff", border: 0, borderRadius: 999, padding: "10px 18px", cursor: "pointer" }}>हटाउनुहोस्</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminDialog
+        open={Boolean(pendingDelete)}
+        title="मिडिया हटाउने?"
+        submitLabel="स्थायी रूपमा हटाउनुहोस्"
+        onClose={() => setPendingDelete(null)}
+        onSubmit={remove}
+        fields={[]}
+      >
+        <p className="dialog-copy">
+          “{pendingDelete?.title || pendingDelete?.key.split("/").pop()}”
+          Cloudinary र मिडिया पुस्तकालयबाट हटाइनेछ। प्रयोगमा रहेको फाइल पहिले सम्बन्धित
+          समाचारबाट हटाउनुहोस्।
+        </p>
+      </AdminDialog>
     </>
   );
 }
-

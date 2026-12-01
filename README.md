@@ -12,4 +12,22 @@ npm run dev
 
 Open `http://localhost:3001`. The API must run at `http://localhost:4000/api/v1`.
 
+## Entry popup ads
+
+Open **विज्ञापन → नयाँ विज्ञापन**. Select **प्रवेश पपअप**, upload a JPG, PNG, WebP, or GIF from your computer (up to 15 MB), and confirm the preview. Add an optional destination link and schedule in Nepal time. Save as a draft to keep it private, or select **सक्रिय** to display it during the selected window. To stop it, use **रोक्नुहोस्** in the campaign list.
+
+Only one popup is selected at a time, with the most recently updated eligible campaign taking precedence. Readers can dismiss it immediately, and it appears once per browser tab session. The API uses the existing Cloudinary configuration and advertisement table. Deploy the API before the web and admin updates; no schema migration is needed.
+
+## Multiple images in a news article
+
+On New/Edit Article, use **समाचारका तस्बिरहरू** below the rich-text editor:
+
+- Select several images from the media library, then click **लेखमा थप्नुहोस्**. Selection order becomes article order. Already-inserted image URLs are not duplicated.
+- Alternatively choose multiple JPG/PNG/WebP/GIF files in one upload (15 MB per image). Uploads are sequential; failures show a toast and do not discard other successful files. Saving is disabled until active uploads finish.
+- Edit each image's alt text and caption/credit, reorder images, or remove one from the article. Removal does not delete the underlying Cloudinary file.
+- New images append to the article. Reordering swaps image blocks without moving intervening text. The featured/cover image remains independently selectable in the sidebar.
+- Preview, then save or submit the article. Images, alt text, order and captions are stored in the existing rich-text HTML and survive reopening/public API sanitization. No schema migration is needed.
+
+Regression coverage: `tests/article-images.cjs` uses Playwright and mocked API/storage responses; it does not upload real assets or write newsroom data.
+
 Seeded development account: `admin@sutradhaarnews.com`. The local seed password is `ChangeMe123!`; change it before any shared or production deployment.

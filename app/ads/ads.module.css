@@ -1,0 +1,156 @@
+.editor,
+.fields {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+.editor {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+}
+.formBody {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1.15rem;
+  border: 0;
+}
+.formBody label {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  font-weight: 650;
+}
+.formBody p,
+.itemText p {
+  margin: 0;
+  color: #50647a;
+}
+.formBody :is(input, select),
+.listTools input {
+  width: 100%;
+  min-width: 0;
+}
+.dateGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.previewPanel {
+  min-width: 0;
+}
+.preview {
+  overflow: hidden;
+  border-radius: 10px;
+  background: #0e253d;
+  color: white;
+}
+.preview > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.9rem;
+}
+.preview span {
+  color: #bfcbdb;
+  font-size: 0.85rem;
+}
+.preview p {
+  margin: 0;
+  min-height: 170px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: #17334c;
+  color: white;
+}
+.preview img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  background: #071825;
+}
+.saveBar {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+.listPanel h2,
+.listPanel h3 {
+  margin: 0;
+}
+.count {
+  padding: 0.35rem 0.65rem;
+  border-radius: 8px;
+  background: #e9eff7;
+  color: #213a57;
+  white-space: nowrap;
+}
+.listTools,
+.notice {
+  padding: 1rem 1.2rem;
+}
+.listTools input {
+  max-width: 430px;
+}
+.list {
+  padding: 0 1.2rem;
+  margin: 0;
+  list-style: none;
+}
+.list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid #e0e7ef;
+}
+.itemText {
+  overflow-wrap: anywhere;
+}
+.itemText span {
+  margin-inline: 0.18em;
+}
+.thumb {
+  width: clamp(52px, 8vw, 94px);
+  aspect-ratio: 4 / 3;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #e9eff7;
+  color: #213a57;
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+@media (max-width: 1160px) {
+  .dateGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 580px) {
+  .list li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .actions {
+    grid-column: 2;
+  }
+}

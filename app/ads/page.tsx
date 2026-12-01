@@ -1,79 +1,181 @@
 "use client";
+
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Shell } from "@/components/shell";
-import { AdminDialog } from "@/components/admin-dialog";
+import { Pagination, usePagination } from "@/components/pagination";
 import { api } from "@/lib/api";
+import { campaignStatus, placementName, type Ad } from "@/lib/ads";
+import { toast } from "@/lib/toast";
+import styles from "./ads.module.css";
 
-type Ad = { id: string; name: string; placement: string; status: string; imageUrl?: string };
-
-export default function Page() {
-  const [items, setItems] = useState<Ad[]>([]);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [placement, setPlacement] = useState("HEADER");
-  const [imageUrl, setImageUrl] = useState("");
-
-  const load = () => api<Ad[]>("/ads").then(setItems);
-
-  useEffect(() => {
-    void load().catch(() => {});
-  }, []);
-
-  const create = async () => {
-    if (!name.trim()) return;
-    await api("/ads", {
-      method: "POST",
-      body: JSON.stringify({ name: name.trim(), placement, imageUrl: imageUrl.trim() || undefined, status: "DRAFT" }),
-    });
-    setDialogOpen(false);
-    setName("");
-    setPlacement("HEADER");
-    setImageUrl("");
-    await load();
-  };
-
+export default function AdsPage() {
   return (
-    <>
-      <Shell title="विज्ञापन व्यवस्थापन" action={<button className="primary-btn" onClick={() => setDialogOpen(true)}>+ नयाँ विज्ञापन</button>}>
-        <section className="panel resource">
-          <div className="panel-head">
-            <div>
-              <h2>विज्ञापन</h2>
-              <p>{items.length} अभियान</p>
-            </div>
-          </div>
-          <div className="resource-list">
-            {items.map((x) => (
-              <article key={x.id}>
-                <div className="resource-icon">AD</div>
-                <div>
-                  <h3>{x.name}</h3>
-                  <p>{x.placement}</p>
-                </div>
-                <span>{x.status}</span>
-                <button onClick={async () => {
-                  await api(`/ads/${x.id}`, { method: "PATCH", body: JSON.stringify({ name: x.name, placement: x.placement, imageUrl: x.imageUrl, status: x.status === "ACTIVE" ? "PAUSED" : "ACTIVE" }) });
-                  await load();
-                }}>{x.status === "ACTIVE" ? "रोक्नुहोस्" : "सक्रिय"}</button>
-              </article>
-            ))}
-          </div>
-        </section>
-      </Shell>
-
-      <AdminDialog
-        open={dialogOpen}
-        title="नयाँ विज्ञापन थप्नुहोस्"
-        submitLabel="सेभ गर्नुहोस्"
-        onClose={() => setDialogOpen(false)}
-        onSubmit={() => { void create(); }}
-        fields={[
-          { type: "text", label: "विज्ञापन नाम", value: name, onChange: setName, placeholder: "मुख्य विज्ञापन", required: true },
-          { type: "select", label: "स्थान", value: placement, onChange: setPlacement, options: [{ value: "HEADER", label: "HEADER" }, { value: "SIDEBAR", label: "SIDEBAR" }, { value: "INLINE", label: "INLINE" }] },
-          { type: "text", label: "ब्यानर URL", value: imageUrl, onChange: setImageUrl, placeholder: "https://..." },
-        ]}
-      />
-    </>
+    <Shell
+      title="विज्ञापन व्यवस्थापन"
+      action={
+        <Link href="/ads/new" className="primary-btn">
+          + नयाँ विज्ञापन
+        </Link>
+      }
+    >
+      <AdsWorkspace />
+    </Shell>
   );
 }
 
+function AdsWorkspace() {
+  const [items, setItems] = useState<Ad[]>([]);
+  const [query, setQuery] = useState("");
+  const [state, setState] = useState<"loading" | "failed" | "ready">("loading");
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState<string>();
+  const pagination = usePagination(
+    items.filter((ad) =>
+      [ad.name, placementName(ad.placement), campaignStatus(ad)]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase()),
+    ),
+    query,
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<Ad[]>("/ads", { signal: controller.signal, silent: true })
+      .then((ads) => {
+        if (!controller.signal.aborted) {
+          setItems(ads);
+          setState("ready");
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState("failed");
+      });
+    return () => controller.abort();
+  }, [attempt]);
+
+  async function toggle(ad: Ad) {
+    if (pending) return;
+    setPending(ad.id);
+    try {
+      const status = ad.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
+      const updated = await api<Ad>("/ads/" + ad.id, {
+        method: "PATCH",
+        silent: true,
+        body: JSON.stringify({ status }),
+      });
+      setItems((current) =>
+        current.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      toast.success(
+        status === "PAUSED"
+          ? "विज्ञापन रोकियो।"
+          : "विज्ञापनको अवस्था अपडेट भयो।",
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "विज्ञापनको अवस्था अपडेट भएन।",
+      );
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  return (
+    <section
+      className={"panel " + styles.listPanel}
+      aria-labelledby="campaigns"
+    >
+      <div className="panel-head">
+        <div>
+          <h2 id="campaigns">विज्ञापन अभियानहरू</h2>
+          <p>ब्यानर, स्थान, तालिका र प्रकाशन स्थिति व्यवस्थापन गर्नुहोस्।</p>
+        </div>
+        <span className={styles.count}>{items.length} अभियान</span>
+      </div>
+      {state === "loading" ? (
+        <p className={styles.notice} role="status">
+          विज्ञापन लोड हुँदैछ…
+        </p>
+      ) : state === "failed" ? (
+        <div className={styles.notice} role="alert">
+          <p>विज्ञापन लोड हुन सकेन।</p>
+          <button
+            className="secondary-btn"
+            onClick={() => {
+              setState("loading");
+              setAttempt((i) => i + 1);
+            }}
+          >
+            पुनः प्रयास गर्नुहोस्
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className={styles.listTools}>
+            <input
+              aria-label="अभियान खोज्नुहोस्"
+              placeholder="नाम, स्थान वा स्थिति खोज्नुहोस्"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </div>
+          {pagination.total ? (
+            <>
+              <ul className={styles.list}>
+                {pagination.items.map((ad) => (
+                  <li key={ad.id}>
+                    <div className={styles.thumb}>
+                      {ad.imageUrl ? (
+                        <img src={ad.imageUrl} alt="" loading="lazy" />
+                      ) : (
+                        "AD"
+                      )}
+                    </div>
+                    <div className={styles.itemText}>
+                      <h3>{ad.name}</h3>
+                      <p>
+                        {placementName(ad.placement)} <span>·</span>{" "}
+                        {campaignStatus(ad)}
+                      </p>
+                    </div>
+                    <div className={styles.actions}>
+                      <Link href={"/ads/" + ad.id} className="secondary-btn">
+                        सम्पादन
+                      </Link>
+                      <button
+                        className="secondary-btn"
+                        disabled={
+                          Boolean(pending) ||
+                          (ad.status !== "ACTIVE" &&
+                            (!ad.imageUrl ||
+                              (!!ad.endsAt &&
+                                Date.parse(ad.endsAt) <= Date.now())))
+                        }
+                        onClick={() => void toggle(ad)}
+                      >
+                        {pending === ad.id
+                          ? "सुरक्षित हुँदैछ…"
+                          : ad.status === "ACTIVE"
+                            ? "रोक्नुहोस्"
+                            : "सक्रिय गर्नुहोस्"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <Pagination {...pagination} />
+            </>
+          ) : (
+            <p className={styles.notice}>
+              {query
+                ? "खोजसँग मिल्ने अभियान छैन।"
+                : "अहिलेसम्म कुनै विज्ञापन अभियान छैन।"}
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
