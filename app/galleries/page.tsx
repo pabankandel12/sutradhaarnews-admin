@@ -92,21 +92,23 @@ function GalleryWorkspace() {
   const pagination = usePagination(galleries);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     void api<Gallery[]>("/galleries/admin/all", {
       silent: true,
-      signal: controller.signal,
+      signal: AbortSignal.timeout(30_000),
     })
       .then((data) => {
-        if (!controller.signal.aborted) setGalleries(data);
+        if (active) setGalleries(data);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setUnavailable(true);
+        if (active) setUnavailable(true);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) setLoading(false);
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [attempt]);
 
   function edit(gallery: Gallery) {

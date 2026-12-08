@@ -27,6 +27,7 @@ import {
   readArticleImages,
 } from "@/lib/article-images";
 import { Status } from "./status";
+import { AdminDialog } from "./admin-dialog";
 import { isSafeUrl, safeRichHtml } from "@/lib/rich-html";
 
 type Category = { id: string; name: string };
@@ -81,6 +82,13 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
   const editor = useRef<HTMLDivElement>(null);
   const [categories, setCategories] = useState<Category[]>([]),
     [tags, setTags] = useState<Tag[]>([]);
+  const [newTag, setNewTag] = useState("");
+  const [tagSearch, setTagSearch] = useState("");
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const linkSelection = useRef<Range | null>(null);
+  const [creatingTag, setCreatingTag] = useState(false);
+  const tagLock = useRef(false);
   const [title, setTitle] = useState(""),
     [slug, setSlug] = useState(""),
     [excerpt, setExcerpt] = useState(""),
@@ -112,6 +120,33 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     id: articleId,
   });
   const activeUploads = useRef(0);
+  const createTag = async () => {
+    if (tagLock.current) return;
+    const name = newTag.trim().normalize("NFC");
+    const slug = name.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, "-").replace(/^-|-$/g, "");
+    if (!slug) { toast.error("ट्यागको मान्य नाम लेख्नुहोस्।"); return; }
+    const existing = tags.find((tag) => tag.name.normalize("NFC").toLowerCase() === name.toLowerCase());
+    if (existing) {
+      setTagIds((ids) => ids.includes(existing.id) ? ids : [...ids, existing.id]);
+      setNewTag("");
+      toast.success("पहिलेको ट्याग चयन भयो।");
+      return;
+    }
+    tagLock.current = true;
+    setCreatingTag(true);
+    try {
+      const tag = await api<Tag>("/tags", { method: "POST", silent: true, body: JSON.stringify({ name, slug }) });
+      setTags((items) => items.some((item) => item.id === tag.id) ? items : [...items, tag]);
+      setTagIds((ids) => ids.includes(tag.id) ? ids : [...ids, tag.id]);
+      setNewTag("");
+      toast.success("नयाँ ट्याग थपियो र चयन भयो।");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ट्याग थप्न सकिएन।");
+    } finally {
+      tagLock.current = false;
+      setCreatingTag(false);
+    }
+  };
   const trackUploads = (busy: boolean) => {
     activeUploads.current = Math.max(
       0,
@@ -185,6 +220,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
         );
         setStatus(article.status);
         setTagIds(article.tags.map((tag) => tag.id));
+        setTags((current) => [...new Map([...current, ...article.tags].map((tag) => [tag.id, tag])).values()]);
         setContentType(article.type);
         setVideoUrl(article.videoUrl || "");
         setSeoTitle(article.seoTitle || "");
@@ -217,8 +253,34 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     sync();
   };
   const addLink = () => {
-    const url = window.prompt("लिङ्क URL राख्नुहोस्");
-    if (url) command("createLink", url);
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed || !editor.current?.contains(selection.anchorNode)) {
+      toast.error("लिङ्क जोड्न पहिले समाचारको पाठ छान्नुहोस्।");
+      return;
+    }
+    linkSelection.current = selection.getRangeAt(0).cloneRange();
+    setLinkUrl("");
+    setLinkOpen(true);
+  };
+  const applyLink = () => {
+    const url = linkUrl.trim();
+    try {
+      const parsed = new URL(url);
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error();
+    } catch { toast.error("मान्य http:// वा https:// लिङ्क राख्नुहोस्।"); return; }
+    const range = linkSelection.current;
+    if (!range || !editor.current?.contains(range.commonAncestorContainer)) {
+      toast.error("छानिएको पाठ उपलब्ध छैन। फेरि चयन गर्नुहोस्।");
+      setLinkOpen(false);
+      return;
+    }
+    editor.current.focus();
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    command("createLink", url);
+    linkSelection.current = null;
+    setLinkOpen(false);
   };
   const insertMedia = (media: UploadedMedia) => {
     const url = media.deliveryUrl || media.url;
@@ -246,7 +308,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     categoryId,
     tagIds,
     featuredImageId: featuredImageId || undefined,
-    videoUrl: videoUrl || undefined,
+    videoUrl: videoUrl.trim() || null,
     seoTitle: seoTitle || undefined,
     seoDescription: seoDescription || undefined,
     canonicalUrl: canonicalUrl || undefined,
@@ -266,6 +328,12 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     ) {
       toast.error("शीर्षक, श्रेणी, URL र समाचार सामग्री आवश्यक छन्।");
       return false;
+    }
+    if (videoUrl.trim()) {
+      try {
+        const parsed = new URL(videoUrl.trim());
+        if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error();
+      } catch { toast.error("मान्य भिडियो URL राख्नुहोस्।"); return false; }
     }
     return true;
   };
@@ -395,7 +463,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     command("insertText", event.clipboardData.getData("text/plain"));
   };
   return (
-    <form
+    <><form
       className="editor-layout newsroom-editor"
       onSubmit={(event) => {
         void save(event);
@@ -454,6 +522,9 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                 className="editor-toolbar"
                 role="toolbar"
                 aria-label="समाचार सम्पादन उपकरण"
+                onMouseDown={(event) => {
+                  if ((event.target as HTMLElement).closest("button")) event.preventDefault();
+                }}
               >
                 <select
                   aria-label="पाठ प्रकार"
@@ -522,6 +593,9 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
               <div
                 ref={editor}
                 className="rich-editor"
+                role="textbox"
+                aria-label="समाचारको विस्तृत सामग्री"
+                aria-multiline="true"
                 contentEditable
                 suppressContentEditableWarning
                 onInput={sync}
@@ -642,8 +716,8 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
               <option value="ARTICLE">समाचार</option>
               <option value="VIDEO">भिडियो</option>
               <option value="PHOTO_STORY">फोटो कथा</option>
-              <option value="LIVE_BLOG">लाइभ ब्लग</option>
-              <option value="LIVE_STORY">लाइभ स्टोरी</option>
+              {contentType === "LIVE_BLOG" && <option value="LIVE_BLOG">लाइभ ब्लग (पुरानो ढाँचा)</option>}
+              {contentType === "LIVE_STORY" && <option value="LIVE_STORY">लाइभ स्टोरी (पुरानो ढाँचा)</option>}
               <option value="OPINION">विचार</option>
             </select>
           </label>
@@ -661,26 +735,38 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
               ))}
             </select>
           </label>
-          <label>
-            ट्याग
-            <select
-              multiple
-              value={tagIds}
-              onChange={(event) =>
-                setTagIds(
-                  [...event.target.selectedOptions].map(
-                    (option) => option.value,
-                  ),
-                )
-              }
-            >
-              {tags.map((tag) => (
-                <option value={tag.id} key={tag.id}>
-                  {tag.name}
-                </option>
+          <fieldset className="article-tag-picker">
+            <legend>यस समाचारका ट्याग</legend>
+            <p>यो समाचारसँग सम्बन्धित ट्याग मात्र छान्नुहोस्। अरू समाचारको चयन परिवर्तन हुँदैन।</p>
+            <div className="article-tag-selected" aria-live="polite">
+              {tagIds.length ? tags.filter((tag) => tagIds.includes(tag.id)).map((tag) => (
+                <button key={tag.id} type="button" aria-label={tag.name + " ट्याग हटाउनुहोस्"}
+                  onClick={() => setTagIds((ids) => ids.filter((id) => id !== tag.id))}>
+                  {tag.name} <span aria-hidden="true">×</span>
+                </button>
+              )) : <span>अहिलेसम्म कुनै ट्याग छानिएको छैन।</span>}
+            </div>
+            <label>ट्याग खोज्नुहोस्
+              <input type="search" value={tagSearch} onChange={(event) => setTagSearch(event.target.value)} placeholder="ट्यागको नाम लेख्नुहोस्" />
+            </label>
+            <div className="article-tag-options">
+              {tags.filter((tag) => tag.name.normalize("NFC").toLowerCase().includes(tagSearch.trim().normalize("NFC").toLowerCase())).map((tag) => (
+                <label key={tag.id}>
+                  <input type="checkbox" checked={tagIds.includes(tag.id)} onChange={(event) =>
+                    setTagIds((ids) => event.target.checked ? [...new Set([...ids, tag.id])] : ids.filter((id) => id !== tag.id))} />
+                  <span>{tag.name}</span>
+                </label>
               ))}
-            </select>
+            </div>
+          </fieldset>
+          <label>
+            नयाँ ट्याग
+            <input maxLength={100} value={newTag} onChange={(event) => setNewTag(event.target.value)}
+              placeholder="जस्तै: स्थानीय विकास" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createTag(); } }} />
           </label>
+          <button type="button" className="secondary-btn" disabled={creatingTag || !newTag.trim()} onClick={() => void createTag()}>
+            {creatingTag ? "थपिँदैछ…" : "नयाँ ट्याग थप्नुहोस्"}
+          </button>
         </div>
         <div className="editor-card">
           <h3>तस्बिर र भिडियो</h3>
@@ -696,7 +782,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
             onSelect={selectFeaturedImage}
           />
           <MediaUpload
-            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+            accept="image/jpeg,image/png,image/webp,image/gif"
             compact
             onBusyChange={trackUploads}
             onUploaded={(media) => {
@@ -717,6 +803,15 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
               onChange={(event) => setVideoUrl(event.target.value)}
             />
           </label>
+          <p className="media-help">भिडियोको सिधा URL राख्नुहोस् वा कम्प्युटरबाट अपलोड गर्नुहोस्। अपलोड गरिएको भिडियो समाचारको भिडियो स्रोत हुनेछ।</p>
+          <MediaUpload accept="video/mp4,video/webm,video/quicktime" compact onBusyChange={trackUploads}
+            onUploaded={(media) => {
+              if (media.type !== "VIDEO") return;
+              setVideoUrl(media.deliveryUrl || media.url);
+              setContentType("VIDEO");
+              toast.success("भिडियो अपलोड भयो र समाचारमा जोडियो।");
+            }} />
+          {videoUrl && <video controls preload="metadata" src={videoUrl} style={{ width: "100%", maxHeight: 220, marginTop: 12 }} />}
         </div>
         <div className="editor-card options-card">
           <h3>विकल्प</h3>
@@ -777,5 +872,9 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
         )}
       </aside>
     </form>
+    <AdminDialog open={linkOpen} title="समाचारमा लिङ्क जोड्नुहोस्" submitLabel="लिङ्क जोड्नुहोस्"
+      onClose={() => { setLinkOpen(false); linkSelection.current = null; }} onSubmit={applyLink}
+      fields={[{ type: "text", label: "लिङ्क URL", value: linkUrl, onChange: setLinkUrl, placeholder: "https://example.com", required: true }]} />
+    </>
   );
 }

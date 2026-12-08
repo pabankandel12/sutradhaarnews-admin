@@ -47,10 +47,13 @@ export function AdEditor({ id }: { id?: string }) {
 
   useEffect(() => {
     if (!id) return;
-    const controller = new AbortController();
-    void api<Ad>("/ads/" + id, { signal: controller.signal, silent: true })
+    let active = true;
+    void api<Ad>("/ads/" + id, {
+      signal: AbortSignal.timeout(30_000),
+      silent: true,
+    })
       .then((ad) => {
-        if (controller.signal.aborted) return;
+        if (!active) return;
         setForm({
           name: ad.name,
           placement: ad.placement,
@@ -63,9 +66,11 @@ export function AdEditor({ id }: { id?: string }) {
         setState("ready");
       })
       .catch(() => {
-        if (!controller.signal.aborted) setState("failed");
+        if (active) setState("failed");
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [id, attempt]);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>

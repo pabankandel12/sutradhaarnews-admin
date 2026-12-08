@@ -19,6 +19,7 @@ export default function Page() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [role, setRole] = useState("READER");
+  const [status, setStatus] = useState("ACTIVE");
 
   const load = () => api<User[]>("/users").then(setItems);
 
@@ -29,6 +30,7 @@ export default function Page() {
   const openRoleDialog = (user: User) => {
     setSelectedUser(user);
     setRole(user.role);
+    setStatus(user.status);
     setDialogOpen(true);
   };
 
@@ -36,7 +38,7 @@ export default function Page() {
     if (!selectedUser) return;
     await api(`/users/${selectedUser.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ role }),
+      body: JSON.stringify({ role, status }),
     });
     toast.success("परिवर्तन सुरक्षित भयो।");
     setDialogOpen(false);
@@ -64,8 +66,8 @@ export default function Page() {
                   <h3>{x.name}</h3>
                   <p>{x.email}</p>
                 </div>
-                <span>{x.role}</span>
-                <button onClick={() => openRoleDialog(x)}>भूमिका बदल्नुहोस्</button>
+                <span>{x.role} · {x.status}</span>
+                <button onClick={() => openRoleDialog(x)}>पहुँच सम्पादन</button>
               </article>
             ))}
           </div>
@@ -75,7 +77,7 @@ export default function Page() {
 
       <AdminDialog
         open={dialogOpen}
-        title="भूमिका बदल्नुहोस्"
+        title="प्रयोगकर्ता पहुँच सम्पादन"
         submitLabel="सेभ गर्नुहोस्"
         onClose={() => {
           setDialogOpen(false);
@@ -83,6 +85,14 @@ export default function Page() {
         }}
         onSubmit={saveRole}
         fields={[
+          {
+            type: "select", label: "खाता अवस्था", value: status, onChange: setStatus,
+            options: [
+              { value: "ACTIVE", label: "सक्रिय" },
+              { value: "SUSPENDED", label: "निलम्बित" },
+              { value: "PENDING", label: "प्रतीक्षामा" },
+            ],
+          },
           {
             type: "select",
             label: "भूमिका",

@@ -1,9 +1,9 @@
 "use client";
-import { Pagination, usePagination } from "@/components/pagination";
+import { Pagination } from "@/components/pagination";
 import { toast } from "@/lib/toast";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faArchive,
@@ -28,6 +28,11 @@ type Article = {
   category: { name: string };
   featured?: boolean;
   breaking?: boolean;
+};
+type ArticlePage = {
+  data: Article[];
+  meta: { page: number; total: number; limit: number };
+  totals: { all: number; draft: number; review: number; published: number };
 };
 const filters = [
   "",
@@ -55,56 +60,58 @@ const formatDate = (date: string) =>
   );
 
 export default function Articles() {
-  const [items, setItems] = useState<Article[]>([]),
-    [query, setQuery] = useState(""),
+  const [query, setQuery] = useState(""),
     [status, setStatus] = useState(""),
     [busy, setBusy] = useState(""),
     [menu, setMenu] = useState("");
   const [role, setRole] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [result, setResult] = useState<ArticlePage>();
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
   const editorial = role === "ADMIN" || role === "EDITOR";
-  const load = async () => setItems(await api<Article[]>("/articles"));
+  const reload = () => setAttempt((n) => n + 1);
   useEffect(() => {
     void api<{ role: string }>("/auth/me")
       .then((user) => setRole(user.role))
       .catch(() => {});
-    void load().catch((error) =>
-      toast.error(error instanceof Error ? error.message : "समाचार लोड भएन"),
-    );
   }, []);
-  const visible = useMemo(
-    () =>
-      items.filter(
-        (article) =>
-          (!status || article.status === status) &&
-          `${article.title} ${article.category.name} ${article.author.name}`
-            .toLowerCase()
-            .includes(query.toLowerCase()),
-      ),
-    [items, query, status],
-  );
-  const totals = useMemo(
-    () => ({
-      all: items.length,
-      draft: items.filter((item) => item.status === "DRAFT").length,
-      review: items.filter((item) => item.status === "IN_REVIEW").length,
-      published: items.filter((item) => item.status === "PUBLISHED").length,
-    }),
-    [items],
-  );
+  useEffect(() => {
+    let active = true;
+    setState("loading");
+    const params = new URLSearchParams({ page: String(page), limit: String(pageSize) });
+    if (status) params.set("status", status);
+    if (query.trim()) params.set("q", query.trim());
+    const timer = setTimeout(() => {
+      void api<ArticlePage>("/articles/workspace/page?" + params, { silent: true, signal: AbortSignal.timeout(25_000) })
+        .then((data) => {
+          if (!active) return;
+          const last = Math.max(1, Math.ceil(data.meta.total / pageSize));
+          if (page > last) { setPage(last); return; }
+          setResult(data);
+          setState("ready");
+        })
+        .catch(() => { if (active) setState("error"); });
+    }, 200);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query, status, page, pageSize, attempt]);
+  const totals = result?.totals ?? { all: 0, draft: 0, review: 0, published: 0 };
+  const changeStatus = (next: string) => { setStatus(next); setPage(1); setMenu(""); };
   const transition = async (article: Article, next: string) => {
     setBusy(article.id);
     setMenu("");
     try {
       await api(`/articles/${article.id}/transition`, {
         method: "POST",
-        body: JSON.stringify({ status: next }),
+        body: JSON.stringify({ status: next, expectedUpdatedAt: article.updatedAt }),
       });
       toast.success(
         next === "IN_REVIEW"
           ? "समाचार समीक्षाका लागि पठाइयो।"
           : "स्थिति परिवर्तन भयो।",
       );
-      await load();
+      reload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "स्थिति परिवर्तन भएन");
     } finally {
@@ -115,9 +122,11 @@ export default function Articles() {
     setBusy(article.id);
     setMenu("");
     try {
-      await api(`/articles/${article.id}/publish`, { method: "POST" });
+      await api(`/articles/${article.id}/publish`, {
+        method: "POST", body: JSON.stringify({ expectedUpdatedAt: article.updatedAt }),
+      });
       toast.success("समाचार प्रकाशित भयो।");
-      await load();
+      reload();
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "समाचार प्रकाशित भएन",
@@ -126,7 +135,6 @@ export default function Articles() {
       setBusy("");
     }
   };
-  const pagination = usePagination(visible, query + status);
 
   return (
     <Shell
@@ -140,28 +148,28 @@ export default function Articles() {
       <section className="article-overview" aria-label="समाचार स्थिति">
         <button
           className={!status ? "active" : ""}
-          onClick={() => setStatus("")}
+          onClick={() => changeStatus("")}
         >
           <b>{totals.all}</b>
           <span>कुल समाचार</span>
         </button>
         <button
           className={status === "DRAFT" ? "active" : ""}
-          onClick={() => setStatus("DRAFT")}
+          onClick={() => changeStatus("DRAFT")}
         >
           <b>{totals.draft}</b>
           <span>मस्यौदा</span>
         </button>
         <button
           className={status === "IN_REVIEW" ? "active" : ""}
-          onClick={() => setStatus("IN_REVIEW")}
+          onClick={() => changeStatus("IN_REVIEW")}
         >
           <b>{totals.review}</b>
           <span>समीक्षामा</span>
         </button>
         <button
           className={status === "PUBLISHED" ? "active" : ""}
-          onClick={() => setStatus("PUBLISHED")}
+          onClick={() => changeStatus("PUBLISHED")}
         >
           <b>{totals.published}</b>
           <span>प्रकाशित</span>
@@ -173,14 +181,15 @@ export default function Articles() {
             <FontAwesomeIcon icon={faSearch} />
             <input
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => { setQuery(event.target.value); setPage(1); setMenu(""); }}
+              maxLength={200}
               placeholder="शीर्षक, लेखक वा श्रेणी खोज्नुहोस्"
             />
           </div>
           <select
             aria-label="स्थिति छान्नुहोस्"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => changeStatus(event.target.value)}
           >
             {filters.map((item) => (
               <option value={item} key={item}>
@@ -188,7 +197,7 @@ export default function Articles() {
               </option>
             ))}
           </select>
-          <span>{visible.length} समाचार</span>
+          <span>{state === "ready" ? result?.meta.total : "—"} समाचार</span>
         </div>
         <div className="article-list-head">
           <span>समाचार</span>
@@ -198,7 +207,12 @@ export default function Articles() {
           <span aria-label="कार्य" />
         </div>
         <div className="article-list">
-          {pagination.items.map((article) => (
+          {state === "loading" && <p role="status">समाचार लोड हुँदैछ…</p>}
+          {state === "error" && <div role="alert" className="article-no-results">
+            <b>समाचार लोड हुन सकेन।</b>
+            <button type="button" className="secondary-btn" onClick={reload}>पुनः प्रयास गर्नुहोस्</button>
+          </div>}
+          {state === "ready" && result?.data.map((article) => (
             <article key={article.id}>
               <div className="article-title-cell">
                 <div className="article-initial">
@@ -274,7 +288,7 @@ export default function Articles() {
               </div>
             </article>
           ))}
-          {!visible.length && (
+          {state === "ready" && !result?.data.length && (
             <div className="article-no-results">
               <b>{query ? "खोजअनुसार समाचार भेटिएन" : "यस स्थितिमा समाचार छैन"}</b>
               <span>फिल्टर परिवर्तन गर्नुहोस् वा नयाँ समाचार तयार गर्नुहोस्।</span>
@@ -282,7 +296,11 @@ export default function Articles() {
           )}
         </div>
       </section>
-      <Pagination {...pagination} />
+      {state === "ready" && <Pagination
+        total={result?.meta.total ?? 0} page={page} pageSize={pageSize}
+        onPageChange={(next) => { setPage(next); setMenu(""); }}
+        onPageSizeChange={(size) => { setPageSize(size); setPage(1); setMenu(""); }}
+      />}
     </Shell>
   );
 }

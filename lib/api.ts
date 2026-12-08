@@ -50,7 +50,7 @@ export async function api<T>(
           : body.message || `अनुरोध पूरा भएन (${response.status})`,
       );
     }
-    return response.status === 204 ? (undefined as T) : response.json();
+    return response.status === 204 ? (undefined as T) : await response.json();
   } catch (error) {
     if (!silent && !options.signal?.aborted)
       toast.error(error instanceof Error ? error.message : "API सेवा उपलब्ध छैन।");

@@ -41,18 +41,23 @@ function AdsWorkspace() {
   );
 
   useEffect(() => {
-    const controller = new AbortController();
-    void api<Ad[]>("/ads", { signal: controller.signal, silent: true })
+    let active = true;
+    void api<Ad[]>("/ads", {
+      signal: AbortSignal.timeout(30_000),
+      silent: true,
+    })
       .then((ads) => {
-        if (!controller.signal.aborted) {
+        if (active) {
           setItems(ads);
           setState("ready");
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setState("failed");
+        if (active) setState("failed");
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [attempt]);
 
   async function toggle(ad: Ad) {

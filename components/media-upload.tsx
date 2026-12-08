@@ -27,6 +27,7 @@ export function MediaUpload({
   const [uploaded, setUploaded] = useState<UploadedMedia | null>(null);
   const [batch, setBatch] = useState({ current: 0, total: 0 });
   const imageOnly = accept.startsWith("image/") && !accept.includes("video");
+  const videoOnly = accept.startsWith("video/") && !accept.includes("image");
   const uploading = useRef(false);
   const choose = async (files: File[]) => {
     if (!files.length || uploading.current) return;
@@ -49,7 +50,7 @@ export function MediaUpload({
           );
           if (
             (!image && !video) ||
-            (imageOnly && !image)
+            (imageOnly && !image) || (videoOnly && !video)
           )
             throw new Error("समर्थित तस्बिर वा भिडियो छान्नुहोस्।");
           if (file.size > (image ? 15 : 100) * 1024 * 1024)
@@ -81,7 +82,7 @@ export function MediaUpload({
         type="file"
         accept={accept}
         multiple={multiple}
-        aria-label={multiple ? "धेरै तस्बिर अपलोड गर्नुहोस्" : "मिडिया अपलोड गर्नुहोस्"}
+        aria-label={videoOnly ? "भिडियो अपलोड गर्नुहोस्" : multiple ? "धेरै तस्बिर अपलोड गर्नुहोस्" : "मिडिया अपलोड गर्नुहोस्"}
         hidden
         onChange={(event) => void choose(Array.from(event.target.files || []))}
       />
@@ -107,11 +108,11 @@ export function MediaUpload({
               ? "अपलोड सफल"
               : multiple
                 ? "धेरै तस्बिर छान्नुहोस्"
-                : imageOnly ? "कम्प्युटरबाट तस्बिर छान्नुहोस्" : "तस्बिर वा भिडियो छान्नुहोस्"}
+                : videoOnly ? "कम्प्युटरबाट भिडियो छान्नुहोस्" : imageOnly ? "कम्प्युटरबाट तस्बिर छान्नुहोस्" : "तस्बिर वा भिडियो छान्नुहोस्"}
         </b>
         <span>
           {uploaded?.key ||
-            (multiple || imageOnly
+            (videoOnly ? "MP4, WebM वा MOV · अधिकतम १०० MB" : multiple || imageOnly
               ? "JPG, PNG, WebP वा GIF · प्रति तस्बिर अधिकतम १५ MB"
               : "JPG, PNG, WebP, GIF, MP4, WebM वा MOV")}
         </span>

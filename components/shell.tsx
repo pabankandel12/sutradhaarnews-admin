@@ -32,15 +32,20 @@ export function Shell({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!localStorage.getItem("sutradhaar_admin_token")) {
+    const token = localStorage.getItem("sutradhaar_admin_token");
+    if (!token) {
       router.replace("/login");
       return;
     }
-    const controller = new AbortController();
+    // Ignore outdated checks rather than aborting fetch during route cleanup.
+    // A late response must not affect a new session or redirect another route.
+    let active = true;
+    const isCurrent = () =>
+      active && localStorage.getItem("sutradhaar_admin_token") === token;
     setUnavailable(false);
-    api<Me>("/auth/me", { signal: controller.signal, silent: true })
+    api<Me>("/auth/me", { silent: true, signal: AbortSignal.timeout(30_000) })
       .then((me) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         if (
           me.role === "READER" ||
           !["REPORTER", "EDITOR", "ADMIN", "AD_MANAGER"].includes(me.role)
@@ -54,7 +59,7 @@ export function Shell({
           router.replace(homeForRole(me.role));
       })
       .catch((error) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         if (error instanceof ApiError && [401, 403].includes(error.status)) {
           localStorage.removeItem("sutradhaar_admin_token");
           router.replace("/login");
@@ -63,7 +68,9 @@ export function Shell({
           setUnavailable(true);
         }
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [pathname, router, attempt]);
 
   const signOut = () => {

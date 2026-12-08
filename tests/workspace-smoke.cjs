@@ -29,7 +29,8 @@ const categories = Array.from({ length: 25 }, (_, i) => ({
       localStorage.setItem("sutradhaar_admin_token", "fixture-only"),
     );
     await page.route("**/api/v1/**", async (route) => {
-      const path = new URL(route.request().url()).pathname.replace(
+      const url = new URL(route.request().url());
+      const path = url.pathname.replace(
         "/api/v1",
         "",
       );
@@ -42,6 +43,18 @@ const categories = Array.from({ length: 25 }, (_, i) => ({
           role: "ADMIN",
         };
       else if (path === "/articles") body = articles;
+      else if (path === "/articles/workspace/page") {
+        const page = Number(url.searchParams.get("page"));
+        const limit = Number(url.searchParams.get("limit"));
+        const status = url.searchParams.get("status");
+        const query = url.searchParams.get("q");
+        const filtered = articles.filter((item) => (!status || item.status === status) && (!query || item.title.includes(query)));
+        body = {
+          data: filtered.slice((page - 1) * limit, page * limit),
+          meta: { page, limit, total: filtered.length },
+          totals: { all: articles.length, draft: 13, review: 0, published: 12 },
+        };
+      }
       else if (path === "/categories") body = categories;
       else if (path === "/tags") {
         if (route.request().method() === "POST")
@@ -123,11 +136,13 @@ const categories = Array.from({ length: 25 }, (_, i) => ({
     await page.locator(".article-list article").first().waitFor();
     assert.equal(await page.locator(".article-list article").count(), 10);
     await page.locator(".list-pagination button").last().click();
+    await page.locator(".article-title-cell a").first().filter({ hasText: /11/ }).waitFor();
     assert.match(
       await page.locator(".article-title-cell a").first().innerText(),
       /11/,
     );
     await page.locator(".article-manager-tools input").fill("समाचार 25:");
+    await page.locator(".article-title-cell a").filter({ hasText: /समाचार 25:/ }).waitFor();
     assert.equal(await page.locator(".article-list article").count(), 1);
     await page.locator(".article-manager-tools input").fill("");
     await page.locator(".article-overview button").nth(1).click();

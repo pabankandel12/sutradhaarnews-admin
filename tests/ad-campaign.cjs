@@ -28,18 +28,20 @@ const base = process.env.ADMIN_TEST_URL || "http://localhost:3001";
       else if (path === "/media/upload-url")
         value = {
           key: "campaign.png",
+          ticket: "fixture-upload-ticket",
           type: "IMAGE",
           uploadUrl: "https://upload.example/asset",
           uploadParams: {},
         };
-      else if (path === "/media/complete")
+      else if (path === "/media/complete") {
+        assert.equal(route.request().postDataJSON().ticket, "fixture-upload-ticket");
         value = {
           id: "creative",
           type: "IMAGE",
           key: "campaign.png",
           url: base + "/logo.png",
         };
-      else if (path === "/ads" && method === "POST") {
+      } else if (path === "/ads" && method === "POST") {
         saved = { ...route.request().postDataJSON(), id: "a" };
         value = saved;
       } else if (path === "/ads/a" && method === "PATCH") {

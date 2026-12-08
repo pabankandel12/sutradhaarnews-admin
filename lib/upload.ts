@@ -14,6 +14,7 @@ export async function uploadMedia(
 ) {
   const signed = await api<{
     key: string;
+    ticket: string;
     uploadUrl: string;
     type: "IMAGE" | "VIDEO";
     uploadParams: Record<string, string | number>;
@@ -57,6 +58,7 @@ export async function uploadMedia(
     method: "POST",
     body: JSON.stringify({
       key: signed.key,
+      ticket: signed.ticket,
       mimeType: file.type,
       size: file.size,
       type: signed.type,
